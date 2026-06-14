@@ -8,6 +8,7 @@ import sys
 import io
 import warnings
 from datetime import datetime, timedelta
+import time
 import akshare as ak
 from data_source_manager import data_source_manager
 
@@ -39,6 +40,17 @@ class FundFlowAkshareDataFetcher:
         self.days = 30  # 获取最近30个交易日
         self.available = True
         print("[OK] 资金流向数据获取器初始化成功（akshare数据源）")
+
+    def _retry_call(self, label: str, fn, retries: int = 3, base_sleep: float = 1.0):
+        """对 akshare 网络请求做退避重试，处理 RemoteDisconnected/ConnectionError。"""
+        last_err = None
+        for i in range(retries):
+            try:
+                return fn()
+            except Exception as e:
+                last_err = e
+                time.sleep(base_sleep * (2 ** i))
+        raise last_err
     
     def get_fund_flow_data(self, symbol):
         """
@@ -111,12 +123,80 @@ class FundFlowAkshareDataFetcher:
         try:
             # 优先使用akshare的stock_individual_fund_flow接口
             print(f"   [Akshare] 正在获取资金流向 (市场: {market})...")
-            
-            df = ak.stock_individual_fund_flow(stock=symbol, market=market)
+
+            try:
+                df = self._retry_call(
+                    "ak.stock_individual_fund_flow",
+                    lambda: ak.stock_individual_fund_flow(stock=symbol, market=market),
+                )
+            except Exception as ae:
+                print(f"   [Akshare] ❌ 获取资金流向失败: {ae}")
+                df = None
             
             if df is None or df.empty:
                 print(f"   [Akshare] 未找到资金流向数据，尝试备用数据源...")
-                
+
+                # 备用1：直接调东财接口（curl_cffi/curl），绕过 python requests 指纹被断链问题
+                try:
+                    print("   [Eastmoney] 尝试直接获取资金流向数据...")
+                    market_map = {"sh": 1, "sz": 0, "bj": 0}
+                    url = "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get"
+                    params = {
+                        "lmt": "0",
+                        "klt": "101",
+                        "secid": f"{market_map.get(market, 1)}.{symbol}",
+                        "fields1": "f1,f2,f3,f7",
+                        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65",
+                        "ut": "b2884a393a59ad64002292a3e90d46a5",
+                        "_": int(time.time() * 1000),
+                    }
+                    j = data_source_manager.eastmoney_get_json(url, params=params, timeout=15)
+                    klines = ((j.get("data") or {}).get("klines")) or []
+                    if klines:
+                        temp_df = pd.DataFrame([item.split(",") for item in klines])
+                        temp_df.columns = [
+                            "日期",
+                            "主力净流入-净额",
+                            "小单净流入-净额",
+                            "中单净流入-净额",
+                            "大单净流入-净额",
+                            "超大单净流入-净额",
+                            "主力净流入-净占比",
+                            "小单净流入-净占比",
+                            "中单净流入-净占比",
+                            "大单净流入-净占比",
+                            "超大单净流入-净占比",
+                            "收盘价",
+                            "涨跌幅",
+                            "-",
+                            "-",
+                        ]
+                        temp_df = temp_df[
+                            [
+                                "日期",
+                                "收盘价",
+                                "涨跌幅",
+                                "主力净流入-净额",
+                                "主力净流入-净占比",
+                                "超大单净流入-净额",
+                                "超大单净流入-净占比",
+                                "大单净流入-净额",
+                                "大单净流入-净占比",
+                                "中单净流入-净额",
+                                "中单净流入-净占比",
+                                "小单净流入-净额",
+                                "小单净流入-净占比",
+                            ]
+                        ]
+                        temp_df["日期"] = pd.to_datetime(temp_df["日期"], errors="coerce").dt.date
+                        for c in temp_df.columns:
+                            if c != "日期":
+                                temp_df[c] = pd.to_numeric(temp_df[c], errors="coerce")
+                        df = temp_df
+                        print(f"   [Eastmoney] ✅ 成功获取 {len(df)} 条资金流向")
+                except Exception as ee:
+                    print(f"   [Eastmoney] ❌ 获取失败: {ee}")
+
                 # akshare失败，尝试tushare
                 if data_source_manager.tushare_available:
                     try:
@@ -128,10 +208,14 @@ class FundFlowAkshareDataFetcher:
                         start_date = (datetime.now() - timedelta(days=self.days * 2)).strftime('%Y%m%d')
                         
                         # 获取资金流向数据
-                        df = data_source_manager.tushare_api.moneyflow(
+                        # moneyflow 也可能触发频控：你可等待，所以 allow_sleep=True
+                        df = data_source_manager.call_tushare(
+                            "moneyflow",
                             ts_code=ts_code,
                             start_date=start_date,
-                            end_date=end_date
+                            end_date=end_date,
+                            cache_ttl_sec=3600,
+                            allow_sleep=True,
                         )
                         
                         if df is not None and not df.empty:
@@ -341,4 +425,3 @@ if __name__ == "__main__":
             print(f"\n获取失败: {data.get('error', '未知错误')}")
         
         print("\n")
-

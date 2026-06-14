@@ -7,6 +7,7 @@ import pandas as pd
 import numpy as np
 import akshare as ak
 from datetime import datetime, timedelta
+import time
 import warnings
 import sys
 import io
@@ -38,6 +39,18 @@ class MarketSentimentDataFetcher:
     
     def __init__(self):
         self.arbr_period = 26  # ARBR计算周期
+
+    def _retry_call(self, label: str, fn, retries: int = 3, base_sleep: float = 1.0):
+        """对 akshare / 网络请求做简单重试，处理 RemoteDisconnected 这类抖动。"""
+        last_err = None
+        for i in range(retries):
+            try:
+                return fn()
+            except Exception as e:
+                last_err = e
+                # 退避重试，避免触发对端更严格的限流/断连
+                time.sleep(base_sleep * (2 ** i))
+        raise last_err
     
     def get_market_sentiment_data(self, symbol, stock_data=None):
         """
@@ -334,7 +347,7 @@ class MarketSentimentDataFetcher:
             # 优先使用akshare获取最近的换手率数据
             print(f"   [Akshare] 正在获取换手率数据...")
             # 获取A股实时行情数据（不需要参数）
-            df = ak.stock_zh_a_spot_em()
+            df = self._retry_call("ak.stock_zh_a_spot_em", lambda: ak.stock_zh_a_spot_em())
             if df is not None and not df.empty:
                 stock_data = df[df['代码'] == symbol]
                 if not stock_data.empty:
@@ -366,17 +379,60 @@ class MarketSentimentDataFetcher:
                     }
         except Exception as e:
             print(f"   [Akshare] ❌ 获取换手率失败: {e}")
+
+            # 备用：直接走东财 clist 接口（curl_cffi/curl），避免 python requests 被断链
+            try:
+                print("   [Eastmoney] 尝试直接获取换手率...")
+                url = "https://82.push2.eastmoney.com/api/qt/clist/get"
+                params = {
+                    "pn": "1",
+                    "pz": "100",
+                    "po": "1",
+                    "np": "1",
+                    "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+                    "fltt": "2",
+                    "invt": "2",
+                    "fid": "f12",
+                    "fs": "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048",
+                    "fields": "f12,f14,f8",
+                }
+                df = data_source_manager.eastmoney_fetch_paginated_diff(url, params, timeout=15)
+                if df is not None and not df.empty:
+                    # f12 代码, f14 名称, f8 换手率
+                    hit = df[df.get("f12") == symbol]
+                    if hit is not None and not hit.empty:
+                        turnover_rate = hit.iloc[0].get("f8")
+                        if turnover_rate is not None:
+                            try:
+                                turnover_rate = float(turnover_rate)
+                            except Exception:
+                                pass
+                            print(f"   [Eastmoney] ✅ 成功获取换手率: {turnover_rate}%")
+                            return {
+                                "current_turnover_rate": turnover_rate,
+                                "interpretation": "",
+                            }
+            except Exception as ee:
+                print(f"   [Eastmoney] ❌ 获取换手率失败: {ee}")
             
             # akshare失败，尝试tushare
             if data_source_manager.tushare_available:
                 try:
                     print(f"   [Tushare] 正在获取换手率数据（备用数据源）...")
                     ts_code = data_source_manager._convert_to_ts_code(symbol)
-                    
-                    # 获取最近一个交易日的数据
-                    df = data_source_manager.tushare_api.daily_basic(
+
+                    # 获取最近若干天的 daily_basic，取最新一条（避免当日非交易日导致为空）
+                    end_date = datetime.now().strftime('%Y%m%d')
+                    start_date = (datetime.now() - timedelta(days=10)).strftime('%Y%m%d')
+                    # 账号限制可能是 1次/分钟：你可等待，所以 allow_sleep=True
+                    df = data_source_manager.call_tushare(
+                        "daily_basic",
                         ts_code=ts_code,
-                        trade_date=datetime.now().strftime('%Y%m%d')
+                        start_date=start_date,
+                        end_date=end_date,
+                        fields="ts_code,trade_date,turnover_rate",
+                        cache_ttl_sec=3600,
+                        allow_sleep=True,
                     )
                     
                     if df is not None and not df.empty:
@@ -417,7 +473,10 @@ class MarketSentimentDataFetcher:
             # 优先使用akshare获取上证指数实时数据
             print(f"   [Akshare] 正在获取大盘指数数据...")
             # 使用正确的symbol参数
-            df = ak.stock_zh_index_spot_em(symbol="上证系列指数")
+            df = self._retry_call(
+                "ak.stock_zh_index_spot_em",
+                lambda: ak.stock_zh_index_spot_em(symbol="上证系列指数"),
+            )
             if df is not None and not df.empty:
                 # 查找上证指数（代码为000001）
                 sh_index = df[df['代码'] == '000001']
@@ -427,7 +486,10 @@ class MarketSentimentDataFetcher:
                     
                     # 获取涨跌家数
                     try:
-                        market_summary = ak.stock_zh_a_spot_em()
+                        market_summary = self._retry_call(
+                            "ak.stock_zh_a_spot_em",
+                            lambda: ak.stock_zh_a_spot_em(),
+                        )
                         if market_summary is not None and not market_summary.empty:
                             up_count = len(market_summary[market_summary['涨跌幅'] > 0])
                             down_count = len(market_summary[market_summary['涨跌幅'] < 0])
@@ -470,20 +532,98 @@ class MarketSentimentDataFetcher:
                     }
         except Exception as e:
             print(f"   [Akshare] ❌ 获取大盘指数失败: {e}")
+
+            # 备用：直接走东财指数 clist 接口（curl_cffi/curl）
+            try:
+                print("   [Eastmoney] 尝试直接获取上证指数涨跌幅...")
+                url = "https://48.push2.eastmoney.com/api/qt/clist/get"
+                params = {
+                    "pn": "1",
+                    "pz": "100",
+                    "po": "1",
+                    "np": "1",
+                    "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+                    "fltt": "2",
+                    "invt": "2",
+                    "wbp2u": "|0|0|0|web",
+                    "fid": "f12",
+                    "fs": "m:1+t:1",  # 上证系列指数
+                    "fields": "f12,f14,f3",
+                }
+                idx_df = data_source_manager.eastmoney_fetch_paginated_diff(url, params, timeout=15)
+                if idx_df is not None and not idx_df.empty:
+                    hit = idx_df[idx_df.get("f12") == "000001"]
+                    if hit is not None and not hit.empty:
+                        change_pct = hit.iloc[0].get("f3", 0)
+                        try:
+                            change_pct = float(change_pct)
+                        except Exception:
+                            pass
+
+                        # 再尝试拿涨跌家数（同 A 股实时行情）
+                        up_count = down_count = flat_count = total_count = None
+                        try:
+                            s_url = "https://82.push2.eastmoney.com/api/qt/clist/get"
+                            s_params = {
+                                "pn": "1",
+                                "pz": "100",
+                                "po": "1",
+                                "np": "1",
+                                "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+                                "fltt": "2",
+                                "invt": "2",
+                                "fid": "f12",
+                                "fs": "m:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048",
+                                "fields": "f3",
+                            }
+                            spot_df = data_source_manager.eastmoney_fetch_paginated_diff(s_url, s_params, timeout=15)
+                            if spot_df is not None and not spot_df.empty and "f3" in spot_df.columns:
+                                chg = pd.to_numeric(spot_df["f3"], errors="coerce")
+                                total_count = int(chg.notna().sum())
+                                up_count = int((chg > 0).sum())
+                                down_count = int((chg < 0).sum())
+                                flat_count = total_count - up_count - down_count
+                        except Exception as ee:
+                            print(f"   [Eastmoney] 获取涨跌家数失败: {ee}")
+
+                        if total_count:
+                            sentiment_score = (up_count - down_count) / total_count * 100
+                            return {
+                                "index_name": "上证指数",
+                                "change_percent": change_pct,
+                                "up_count": up_count,
+                                "down_count": down_count,
+                                "flat_count": flat_count,
+                                "total_count": total_count,
+                                "sentiment_score": f"{sentiment_score:.2f}",
+                                "sentiment_interpretation": "",
+                            }
+
+                        return {"index_name": "上证指数", "change_percent": change_pct}
+            except Exception as ee:
+                print(f"   [Eastmoney] ❌ 获取大盘指数失败: {ee}")
             
             # akshare失败，尝试tushare
             if data_source_manager.tushare_available:
                 try:
                     print(f"   [Tushare] 正在获取大盘指数数据（备用数据源）...")
-                    
-                    # 获取上证指数数据
-                    df = data_source_manager.tushare_api.index_daily(
+
+                    # 获取上证指数最近一段时间数据，取最新一条
+                    end_date = datetime.now().strftime('%Y%m%d')
+                    start_date = (datetime.now() - timedelta(days=30)).strftime('%Y%m%d')
+                    # 账号限制可能是 1次/小时：你可等待，所以 allow_sleep=True
+                    df = data_source_manager.call_tushare(
+                        "index_daily",
                         ts_code='000001.SH',
-                        start_date=datetime.now().strftime('%Y%m%d'),
-                        end_date=datetime.now().strftime('%Y%m%d')
+                        start_date=start_date,
+                        end_date=end_date,
+                        fields="ts_code,trade_date,pct_chg",
+                        cache_ttl_sec=3600,
+                        allow_sleep=True,
                     )
                     
                     if df is not None and not df.empty:
+                        # 取最新一条
                         row = df.iloc[0]
                         change_pct = row.get('pct_chg', 0)
                         
@@ -762,4 +902,3 @@ if __name__ == "__main__":
         print(formatted_text)
     else:
         print(f"\n获取失败: {sentiment_data.get('error', '未知错误')}")
-

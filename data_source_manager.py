@@ -7,6 +7,11 @@ import os
 import pandas as pd
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+import time
+from typing import Any, Dict, Optional, Tuple
+import json
+import random
+import subprocess
 
 # 加载环境变量
 load_dotenv()
@@ -16,9 +21,142 @@ class DataSourceManager:
     """数据源管理器 - 实现akshare与tushare自动切换"""
     
     def __init__(self):
+        # tushare token 来源优先级：环境变量 > config.py 默认值
         self.tushare_token = os.getenv('TUSHARE_TOKEN', '')
+        if not self.tushare_token:
+            try:
+                import config
+
+                self.tushare_token = getattr(config, "TUSHARE_TOKEN", "") or ""
+            except Exception:
+                self.tushare_token = ""
+
+        # 统一写回环境变量，保证其他模块读取一致
+        if self.tushare_token and not os.getenv('TUSHARE_TOKEN'):
+            os.environ['TUSHARE_TOKEN'] = self.tushare_token
         self.tushare_available = False
         self.tushare_api = None
+
+        # tushare 调用频控 & 缓存（避免免费版/低权限接口频率超限）
+        self._ts_last_call_ts: Dict[str, float] = {}
+        self._ts_cache: Dict[Tuple[str, Tuple[Tuple[str, Any], ...]], Tuple[float, Any]] = {}
+
+        # 当触发频控需要等待时，用于通知上层(UI)展示提示
+        # callback signature: (api_name: str, wait_seconds: float, resume_at_ts: float, reason: str) -> None
+        self.wait_callback = None
+
+        # 东财接口：requests 在部分环境会被直接断链；优先使用 curl_cffi(=libcurl) 或系统 curl
+        self._eastmoney_session = None
+        try:
+            from curl_cffi import requests as curl_requests  # type: ignore
+
+            self._eastmoney_session = curl_requests
+        except Exception:
+            self._eastmoney_session = None
+
+        # 初始化 tushare
+        if self.tushare_token:
+            try:
+                import tushare as ts
+
+                ts.set_token(self.tushare_token)
+                self.tushare_api = ts.pro_api()
+                self.tushare_available = True
+                print("✅ Tushare数据源初始化成功")
+            except Exception as e:
+                print(f"⚠️ Tushare数据源初始化失败: {e}")
+                self.tushare_available = False
+        else:
+            print("ℹ️ 未配置Tushare Token，将仅使用Akshare数据源")
+
+    def eastmoney_get_json(self, url: str, params: Dict[str, Any], headers: Optional[Dict[str, str]] = None,
+                           timeout: int = 15, impersonate: str = "chrome110") -> Dict[str, Any]:
+        """访问东方财富接口并返回 JSON。
+
+        背景：你已经验证 curl 能 200，但 python requests/urllib3 会被对端直接断开。
+        因此这里优先走 libcurl（curl_cffi），否则退化到 subprocess 调系统 curl。
+        """
+        headers = headers or {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36",
+            "Accept": "application/json,text/plain,*/*",
+        }
+
+        # 先尝试 curl_cffi（libcurl）
+        if self._eastmoney_session is not None:
+            try:
+                # curl_cffi 会走 libcurl，TLS/JA3 指纹更接近 curl/浏览器
+                r = self._eastmoney_session.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    timeout=timeout,
+                    impersonate=impersonate,
+                )
+                r.raise_for_status()
+                return r.json()
+            except Exception:
+                # 某些东财子域会对特定指纹直接断链，失败时回退到系统 curl
+                pass
+
+        # 兜底：系统 curl
+        cmd = [
+            "curl",
+            "-sS",
+            "--compressed",
+            "--max-time",
+            str(timeout),
+        ]
+        for k, v in headers.items():
+            cmd.extend(["-H", f"{k}: {v}"])
+        # curl 传参：拼接 query string
+        from urllib.parse import urlencode
+
+        full_url = f"{url}?{urlencode(params)}"
+        cmd.append(full_url)
+        out = subprocess.check_output(cmd)
+        return json.loads(out.decode("utf-8", errors="ignore"))
+
+    def eastmoney_fetch_paginated_diff(self, url: str, base_params: Dict[str, Any], timeout: int = 15) -> pd.DataFrame:
+        """复刻 akshare.utils.func.fetch_paginated_data，但底层请求改为 curl_cffi/curl。
+
+        返回 DataFrame，含 akshare 同款的 index 字段。
+        """
+        params = dict(base_params)
+        data_json = self.eastmoney_get_json(url, params=params, timeout=timeout)
+        if not data_json or not data_json.get("data"):
+            return pd.DataFrame()
+
+        diff = data_json["data"].get("diff") or []
+        total = data_json["data"].get("total") or len(diff)
+        per_page_num = max(1, len(diff))
+        total_page = int((total + per_page_num - 1) / per_page_num)
+
+        frames = [pd.DataFrame(diff)]
+        for page in range(2, total_page + 1):
+            params["pn"] = str(page)
+            time.sleep(random.uniform(0.5, 1.5))
+            page_json = self.eastmoney_get_json(url, params=params, timeout=timeout)
+            page_diff = (page_json.get("data") or {}).get("diff") or []
+            frames.append(pd.DataFrame(page_diff))
+
+        temp_df = pd.concat(frames, ignore_index=True)
+        if "f3" in temp_df.columns:
+            temp_df["f3"] = pd.to_numeric(temp_df["f3"], errors="coerce")
+            temp_df.sort_values(by=["f3"], ascending=False, inplace=True, ignore_index=True)
+        temp_df.reset_index(inplace=True)
+        temp_df["index"] = temp_df["index"].astype(int) + 1
+        return temp_df
+
+    def _retry(self, label: str, fn, retries: int = 3, base_sleep: float = 1.0):
+        """对网络抖动做简单重试（主要兜底 RemoteDisconnected/ConnectionError）。"""
+        last_err = None
+        for i in range(retries):
+            try:
+                return fn()
+            except Exception as e:
+                last_err = e
+                time.sleep(base_sleep * (2 ** i))
+        raise last_err
         
         # 初始化tushare
         if self.tushare_token:
@@ -33,6 +171,118 @@ class DataSourceManager:
                 self.tushare_available = False
         else:
             print("ℹ️ 未配置Tushare Token，将仅使用Akshare数据源")
+
+    def _tushare_min_interval_sec(self, api_name: str) -> float:
+        """tushare 接口最小调用间隔（秒）。
+
+        说明：不同账号权限/接口策略会有差异，这里用保守值避免“频率超限”。
+        """
+        limits = {
+            # 你日志里明确提示：daily_basic 1次/分钟
+            "daily_basic": 60.0,
+            # 你日志里明确提示：index_daily 1次/小时
+            "index_daily": 3600.0,
+            # 你日志里提示：stock_basic 1次/小时
+            "stock_basic": 3600.0,
+            # 常见限制：adj_factor 1次/分钟；部分情况下会更严
+            "adj_factor": 60.0,
+            # 资金流向
+            "moneyflow": 60.0,
+        }
+        return limits.get(api_name, 0.0)
+
+    @staticmethod
+    def _make_cache_key(api_name: str, kwargs: Dict[str, Any]) -> Tuple[str, Tuple[Tuple[str, Any], ...]]:
+        # kwargs 需要可 hash；这里尽量把 list/dict 转成 str（足够用于缓存区分）
+        items = []
+        for k, v in sorted(kwargs.items(), key=lambda x: x[0]):
+            if isinstance(v, (list, dict, set, tuple)):
+                v = str(v)
+            items.append((k, v))
+        return api_name, tuple(items)
+
+    def call_tushare(
+        self,
+        api_name: str,
+        *,
+        cache_ttl_sec: Optional[float] = None,
+        allow_sleep: bool = True,
+        **kwargs,
+    ):
+        """统一封装 tushare 调用：带频控、缓存、以及“频率超限”自动等待重试。
+
+        - cache_ttl_sec: 缓存有效期（秒）。适合 index_daily 这种 1小时/次 的接口。
+        """
+        if not self.tushare_available or self.tushare_api is None:
+            return None
+
+        cache_key = self._make_cache_key(api_name, kwargs)
+        now = time.time()
+
+        if cache_ttl_sec is not None:
+            hit = self._ts_cache.get(cache_key)
+            if hit is not None:
+                cached_at, cached_val = hit
+                if now - cached_at <= cache_ttl_sec:
+                    return cached_val
+
+        # 频控：不足间隔则 sleep（在交互式/批量场景可能不希望阻塞，allow_sleep=False 时直接返回 None）
+        min_interval = self._tushare_min_interval_sec(api_name)
+        last = self._ts_last_call_ts.get(api_name)
+        if last is not None and min_interval > 0:
+            wait = min_interval - (now - last)
+            if wait > 0:
+                if not allow_sleep:
+                    # 不允许阻塞时：优先返回“过期缓存”（如果存在），否则返回 None
+                    stale = self._ts_cache.get(cache_key)
+                    return stale[1] if stale is not None else None
+
+                resume_at = time.time() + wait
+                if callable(self.wait_callback):
+                    try:
+                        self.wait_callback(api_name, float(wait), float(resume_at), "min_interval")
+                    except Exception:
+                        pass
+                time.sleep(wait)
+
+        func = getattr(self.tushare_api, api_name, None)
+        if func is None:
+            raise AttributeError(f"tushare_api 不存在接口: {api_name}")
+
+        # 最多重试 1 次（主要用于“频率超限”场景）
+        for attempt in range(2):
+            try:
+                result = func(**kwargs)
+                self._ts_last_call_ts[api_name] = time.time()
+                if cache_ttl_sec is not None:
+                    self._ts_cache[cache_key] = (time.time(), result)
+                return result
+            except Exception as e:
+                msg = str(e)
+                # tushare 返回的“频率超限”属于业务异常，自动等待后重试一次
+                if attempt == 0 and ("频率超限" in msg or "rate" in msg.lower()):
+                    if not allow_sleep:
+                        stale = self._ts_cache.get(cache_key)
+                        return stale[1] if stale is not None else None
+                    # 等待一个最小间隔，尽量覆盖限制
+                    sleep_sec = max(min_interval, 60.0)
+
+                    resume_at = time.time() + sleep_sec
+                    if callable(self.wait_callback):
+                        try:
+                            self.wait_callback(api_name, float(sleep_sec), float(resume_at), "rate_limit")
+                        except Exception:
+                            pass
+                    time.sleep(sleep_sec)
+                    continue
+                raise
+
+        # 成功返回前，清理等待提示
+        if callable(self.wait_callback):
+            try:
+                self.wait_callback(api_name, 0.0, time.time(), "resume")
+            except Exception:
+                pass
     
     def get_stock_hist_data(self, symbol, start_date=None, end_date=None, adjust='qfq'):
         """
@@ -60,12 +310,15 @@ class DataSourceManager:
             import akshare as ak
             print(f"[Akshare] 正在获取 {symbol} 的历史数据...")
             
-            df = ak.stock_zh_a_hist(
-                symbol=symbol,
-                period="daily",
-                start_date=start_date,
-                end_date=end_date,
-                adjust=adjust
+            df = self._retry(
+                "ak.stock_zh_a_hist",
+                lambda: ak.stock_zh_a_hist(
+                    symbol=symbol,
+                    period="daily",
+                    start_date=start_date,
+                    end_date=end_date,
+                    adjust=adjust,
+                ),
             )
             
             if df is not None and not df.empty:
@@ -88,6 +341,51 @@ class DataSourceManager:
                 return df
         except Exception as e:
             print(f"[Akshare] ❌ 获取失败: {e}")
+
+            # 备用：直接调用东财 K 线接口（push2his），绕过 python requests 被断链问题
+            try:
+                print(f"[Eastmoney] 正在获取 {symbol} 的历史数据（备用直连）...")
+                market_code = 1 if str(symbol).startswith("6") else 0
+                adjust_dict = {'qfq': '1', 'hfq': '2', '': '0', None: '0'}
+                adj_code = adjust_dict.get(adjust, '1')
+                url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+                params = {
+                    "fields1": "f1,f2,f3,f4,f5,f6",
+                    "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f116",
+                    "ut": "7eea3edcaed734bea9cbfc24409ed989",
+                    "klt": "101",  # daily
+                    "fqt": adj_code,
+                    "secid": f"{market_code}.{symbol}",
+                    "beg": start_date or "19700101",
+                    "end": end_date or datetime.now().strftime('%Y%m%d'),
+                }
+                j = self.eastmoney_get_json(url, params=params, timeout=15)
+                klines = ((j.get("data") or {}).get("klines")) or []
+                if klines:
+                    temp_df = pd.DataFrame([item.split(",") for item in klines])
+                    temp_df.columns = [
+                        "date",
+                        "open",
+                        "close",
+                        "high",
+                        "low",
+                        "volume",
+                        "amount",
+                        "amplitude",
+                        "pct_change",
+                        "change",
+                        "turnover",
+                        "_",
+                    ]
+                    temp_df["date"] = pd.to_datetime(temp_df["date"], errors="coerce")
+                    for c in ["open","close","high","low","volume","amount","amplitude","pct_change","change","turnover"]:
+                        if c in temp_df.columns:
+                            temp_df[c] = pd.to_numeric(temp_df[c], errors="coerce")
+                    temp_df = temp_df.drop(columns=["_"], errors="ignore")
+                    print(f"[Eastmoney] ✅ 成功获取 {len(temp_df)} 条数据")
+                    return temp_df
+            except Exception as ee:
+                print(f"[Eastmoney] ❌ 获取失败: {ee}")
         
         # akshare失败，尝试tushare
         if self.tushare_available:
@@ -96,40 +394,73 @@ class DataSourceManager:
                 
                 # 转换股票代码格式（添加市场后缀）
                 ts_code = self._convert_to_ts_code(symbol)
-                
-                # 转换复权类型
-                adj_dict = {'qfq': 'qfq', 'hfq': 'hfq', '': None}
-                adj = adj_dict.get(adjust, 'qfq')
-                
-                # 格式化日期
-                start = f"{start_date[:4]}-{start_date[4:6]}-{start_date[6:]}" if start_date else None
-                end = f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:]}" if end_date else None
-                
-                # 获取数据
-                df = self.tushare_api.daily(
+
+                # 说明：ts.pro_bar(adj=...) 会在内部调用 adj_factor，且不走我们的频控封装，
+                # 在你当前账号/环境下会疯狂触发 "adj_factor 频率超限"。
+                # 因此这里改为：
+                # 1) 先用 pro.daily 拉不复权行情（稳定、不会隐式调用 adj_factor）
+                # 2) 如需要 qfq/hfq，再显式调用 adj_factor（走 call_tushare，带等待提示/缓存）
+
+                daily_df = self.call_tushare(
+                    "daily",
                     ts_code=ts_code,
                     start_date=start_date,
                     end_date=end_date,
-                    adj=adj
+                    fields="ts_code,trade_date,open,high,low,close,vol,amount",
+                    cache_ttl_sec=3600,
+                    allow_sleep=True,
                 )
+
+                if daily_df is None or daily_df.empty:
+                    return None
+
+                df = daily_df.copy()
+
+                # 标准化列名和数据格式
+                df = df.rename(columns={
+                    'trade_date': 'date',
+                    'vol': 'volume',
+                    'amount': 'amount'
+                })
+                df['date'] = pd.to_datetime(df['date'])
+                df = df.sort_values('date')
+                # 转换成交量单位（手->股）
+                df['volume'] = df['volume'] * 100
+                # 转换成交额单位（千元->元）
+                df['amount'] = df['amount'] * 1000
+
+                if adjust in ("qfq", "hfq"):
+                    adj_df = self.call_tushare(
+                        "adj_factor",
+                        ts_code=ts_code,
+                        start_date=start_date,
+                        end_date=end_date,
+                        fields="ts_code,trade_date,adj_factor",
+                        cache_ttl_sec=24 * 3600,
+                        allow_sleep=True,
+                    )
+                    if adj_df is not None and not adj_df.empty:
+                        adj_df = adj_df.rename(columns={'trade_date': 'date'})
+                        adj_df['date'] = pd.to_datetime(adj_df['date'])
+                        adj_df = adj_df.sort_values('date')
+                        df = df.merge(adj_df[['date', 'adj_factor']], on='date', how='left')
+
+                        # 计算复权因子基准
+                        # 前复权：以最后一个因子为基准；后复权：以第一个因子为基准
+                        if adjust == 'qfq':
+                            base = df['adj_factor'].iloc[-1]
+                        else:
+                            base = df['adj_factor'].iloc[0]
+
+                        if pd.notna(base) and base != 0:
+                            factor = df['adj_factor'] / base
+                            for col in ['open', 'high', 'low', 'close']:
+                                if col in df.columns:
+                                    df[col] = df[col] * factor
+                        df = df.drop(columns=['adj_factor'], errors='ignore')
                 
-                if df is not None and not df.empty:
-                    # 标准化列名和数据格式
-                    df = df.rename(columns={
-                        'trade_date': 'date',
-                        'vol': 'volume',
-                        'amount': 'amount'
-                    })
-                    df['date'] = pd.to_datetime(df['date'])
-                    df = df.sort_values('date')
-                    
-                    # 转换成交量单位（tushare单位是手，转换为股）
-                    df['volume'] = df['volume'] * 100
-                    # 转换成交额单位（tushare单位是千元，转换为元）
-                    df['amount'] = df['amount'] * 1000
-                    
-                    print(f"[Tushare] ✅ 成功获取 {len(df)} 条数据")
-                    return df
+                print(f"[Tushare] ✅ 成功获取 {len(df)} 条数据")
+                return df
             except Exception as e:
                 print(f"[Tushare] ❌ 获取失败: {e}")
         
@@ -159,7 +490,10 @@ class DataSourceManager:
             import akshare as ak
             print(f"[Akshare] 正在获取 {symbol} 的基本信息...")
             
-            stock_info = ak.stock_individual_info_em(symbol=symbol)
+            stock_info = self._retry(
+                "ak.stock_individual_info_em",
+                lambda: ak.stock_individual_info_em(symbol=symbol),
+            )
             if stock_info is not None and not stock_info.empty:
                 for _, row in stock_info.iterrows():
                     key = row['item']
@@ -187,9 +521,13 @@ class DataSourceManager:
                 print(f"[Tushare] 正在获取 {symbol} 的基本信息（备用数据源）...")
                 
                 ts_code = self._convert_to_ts_code(symbol)
-                df = self.tushare_api.stock_basic(
+                # stock_basic 频率可能极低（你日志里 1次/小时），这里必须：缓存 + 可等待
+                df = self.call_tushare(
+                    "stock_basic",
                     ts_code=ts_code,
-                    fields='ts_code,name,area,industry,market,list_date'
+                    fields='ts_code,name,area,industry,market,list_date',
+                    cache_ttl_sec=24 * 3600,
+                    allow_sleep=True,
                 )
                 
                 if df is not None and not df.empty:
@@ -222,7 +560,7 @@ class DataSourceManager:
             import akshare as ak
             print(f"[Akshare] 正在获取 {symbol} 的实时行情...")
             
-            df = ak.stock_zh_a_spot_em()
+            df = self._retry("ak.stock_zh_a_spot_em", lambda: ak.stock_zh_a_spot_em())
             stock_df = df[df['代码'] == symbol]
             
             if not stock_df.empty:
@@ -376,4 +714,3 @@ class DataSourceManager:
 
 # 全局数据源管理器实例
 data_source_manager = DataSourceManager()
-

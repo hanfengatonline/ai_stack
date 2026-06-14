@@ -17,10 +17,22 @@ class StockDataFetcher:
         self.info = None
         self.financial_data = None
         self.data_source_manager = data_source_manager
+        # A股中文名 -> 代码缓存（避免频繁拉取全量列表）
+        self._a_share_name_to_code = None
         
     def get_stock_info(self, symbol):
         """获取股票基本信息"""
         try:
+            symbol = self._normalize_symbol(symbol)
+
+            # 仍是中文名：不要继续走 yfinance（会去请求 Yahoo Finance 并 404）
+            if self._contains_chinese(symbol):
+                return {
+                    "error": (
+                        f"不支持直接用中文名查询：{symbol}。"
+                        "请改用股票代码（如 紫金矿业=601899，或港股=2899.HK）。"
+                    )
+                }
             # 处理中国A股
             if self._is_chinese_stock(symbol):
                 return self._get_chinese_stock_info(symbol)
@@ -36,6 +48,15 @@ class StockDataFetcher:
     def get_stock_data(self, symbol, period="1y", interval="1d"):
         """获取股票历史数据"""
         try:
+            symbol = self._normalize_symbol(symbol)
+
+            if self._contains_chinese(symbol):
+                return {
+                    "error": (
+                        f"不支持直接用中文名查询：{symbol}。"
+                        "请改用股票代码（如 紫金矿业=601899，或港股=2899.HK）。"
+                    )
+                }
             if self._is_chinese_stock(symbol):
                 return self._get_chinese_stock_data(symbol, period)
             elif self._is_hk_stock(symbol):
@@ -44,6 +65,64 @@ class StockDataFetcher:
                 return self._get_us_stock_data(symbol, period, interval)
         except Exception as e:
             return {"error": f"获取股票数据失败: {str(e)}"}
+
+    def _normalize_symbol(self, symbol: str) -> str:
+        """规范化用户输入的 symbol。
+
+        目标：把“紫金矿业”“$紫金矿业”“601899.SH”“601899.SS”等输入
+        尽可能转换为内部可识别的 A 股/港股/美股代码，避免误走 yfinance。
+        """
+        if symbol is None:
+            return ""
+        s = str(symbol).strip()
+        # 一些上层会用 $ 前缀标识“股票”，这里统一去掉
+        if s.startswith("$"):
+            s = s[1:].strip()
+
+        # 兼容常见带后缀/前缀的 A 股代码输入
+        # - 601899.SH / 601899.SZ / 601899.SS
+        # - SH601899 / SZ000001
+        upper = s.upper()
+        if upper.startswith(("SH", "SZ")) and len(upper) == 8 and upper[2:].isdigit():
+            return upper[2:]
+        if "." in s:
+            left = s.split(".", 1)[0]
+            if left.isdigit():
+                return left
+
+        # 中文名称：尝试解析为 A 股 6 位代码
+        if self._contains_chinese(s) and not s.isdigit():
+            resolved = self._resolve_cn_name_to_a_code(s)
+            return resolved or s
+
+        return s
+
+    @staticmethod
+    def _contains_chinese(s: str) -> bool:
+        return any("\u4e00" <= ch <= "\u9fff" for ch in s)
+
+    def _resolve_cn_name_to_a_code(self, name: str) -> str:
+        """把中文股票名解析成 6 位 A 股代码。
+
+        说明：优先用 akshare 的股票代码-名称表（更稳定）。
+        如果接口不可用，会返回空字符串，交由上层继续处理。
+        """
+        try:
+            if self._a_share_name_to_code is None:
+                df = ak.stock_info_a_code_name()
+                if df is None or df.empty:
+                    return ""
+                # df columns: code, name
+                self._a_share_name_to_code = {
+                    str(r["name"]).strip(): str(r["code"]).strip() for _, r in df.iterrows()
+                }
+
+            code = self._a_share_name_to_code.get(name)
+            if code and code.isdigit() and len(code) == 6:
+                return code
+        except Exception:
+            return ""
+        return ""
     
     def _is_chinese_stock(self, symbol):
         """判断是否为中国A股"""
@@ -128,9 +207,13 @@ class StockDataFetcher:
                     print(f"[Tushare] 尝试获取基本信息（tushare）...")
                     try:
                         ts_code = self.data_source_manager._convert_to_ts_code(symbol)
-                        df = self.data_source_manager.tushare_api.daily_basic(
+                        df = self.data_source_manager.call_tushare(
+                            "daily_basic",
                             ts_code=ts_code,
-                            trade_date=datetime.now().strftime('%Y%m%d')
+                            trade_date=datetime.now().strftime('%Y%m%d'),
+                            fields="ts_code,trade_date,pe,pb,total_mv",
+                            cache_ttl_sec=3600,
+                            allow_sleep=True,
                         )
                         if df is not None and not df.empty:
                             row = df.iloc[0]

@@ -15,6 +15,8 @@ import base64
 import os
 import config
 
+from data_source_manager import data_source_manager
+
 from stock_data import StockDataFetcher
 from ai_agents import StockAnalysisAgents
 from pdf_generator import display_pdf_export_section
@@ -36,6 +38,33 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# ============ 频控等待提示（Tushare 等）===========
+# 说明：当触发 Tushare 频控需要 sleep 时，在前端给出提示与预计恢复时间
+_rate_limit_placeholder = st.empty()
+
+def _format_seconds(sec: float) -> str:
+    sec = max(0, int(sec))
+    if sec >= 3600:
+        return f"{sec//3600}小时{(sec%3600)//60}分钟"
+    if sec >= 60:
+        return f"{sec//60}分钟{sec%60}秒"
+    return f"{sec}秒"
+
+def _tushare_wait_callback(api_name: str, wait_seconds: float, resume_at_ts: float, reason: str):
+    # Streamlit UI 更新
+    if wait_seconds and wait_seconds > 0:
+        resume_at = datetime.fromtimestamp(resume_at_ts).strftime("%H:%M:%S")
+        # 不使用弹窗/提示框，直接在页面输出一行状态文本（风格类似：❌ 无法获取股票历史数据）
+        _rate_limit_placeholder.markdown(
+            f"⏳ 触发 Tushare 接口频控：`{api_name}`，正在等待 {_format_seconds(wait_seconds)}；"
+            f"预计 **{resume_at}** 后继续获取数据。"
+        )
+    else:
+        # resume / clear
+        _rate_limit_placeholder.empty()
+
+data_source_manager.wait_callback = _tushare_wait_callback
 
 # 在侧边栏显示当前模型信息（统一使用.env配置）
 def show_current_model_info():
