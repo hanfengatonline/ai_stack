@@ -1,0 +1,21 @@
+/*.rar
+/test_akshare.py
+/test_fixed.py
+/test_pdf_export.py
+/test_pe_pb.py
+/venv
+/__pycache__
+# 环境变量文件
+.env
+/.cursor
+/openspec
+TradEnv/
+# Temporary/artifact files
+*.log
+bg_runner.py
+starter*.py
+*_bg.bat
+*.vbs
+runner_fixed.py
+launch.vbs
+run_task.bat
