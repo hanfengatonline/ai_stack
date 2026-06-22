@@ -1,4 +1,4 @@
-from deepseek_client import DeepSeekClient
+﻿from deepseek_client import DeepSeekClient
 from typing import Dict, Any
 import time
 import config
@@ -76,7 +76,7 @@ class StockAnalysisAgents:
     
     def risk_management_agent(self, stock_info: Dict, indicators: Dict, risk_data: Dict = None) -> Dict[str, Any]:
         """风险管理智能体（增强版）"""
-        print("⚠️ 风险管理师正在评估中...")
+        print("[WARN] 风险管理师正在评估中...")
         
         # 如果有风险数据，显示数据来源
         if risk_data and risk_data.get('data_success'):
@@ -117,7 +117,7 @@ class StockAnalysisAgents:
 - 波动率指标等
 {risk_data_text}
 
-⚠️ 重要提示：以上风险数据是从问财（pywencai）实时查询的完整原始数据，请你：
+[WARN] 重要提示：以上风险数据是从问财（pywencai）实时查询的完整原始数据，请你：
 1. 仔细解析每一条记录的所有字段信息
 2. 识别数据中的关键风险点（时间、规模、频率、股东身份等）
 3. 对数据进行深度分析，不要遗漏任何重要信息
@@ -219,7 +219,7 @@ class StockAnalysisAgents:
     
     def market_sentiment_agent(self, stock_info: Dict, sentiment_data: Dict = None) -> Dict[str, Any]:
         """市场情绪分析智能体"""
-        print("📈 市场情绪分析师正在分析中...")
+        print("[DATA] 市场情绪分析师正在分析中...")
         
         # 如果有市场情绪数据，显示数据来源
         if sentiment_data and sentiment_data.get('data_success'):
@@ -428,7 +428,7 @@ class StockAnalysisAgents:
                 'news': True
             }
         
-        print("🚀 启动多智能体股票分析系统...")
+        print("[START] 启动多智能体股票分析系统...")
         print("=" * 50)
         
         # 显示参与分析的分析师
@@ -463,7 +463,7 @@ class StockAnalysisAgents:
         if enabled_analysts.get('news', False):
             agents_results["news"] = self.news_analyst_agent(stock_info, news_data)
         
-        print("✅ 所有已选择的分析师完成分析")
+        print("[OK] 所有已选择的分析师完成分析")
         print("=" * 50)
         
         return agents_results
@@ -532,7 +532,7 @@ class StockAnalysisAgents:
         
         discussion_result = self.deepseek_client.call_api(messages, max_tokens=6000)
         
-        print("✅ 团队讨论完成")
+        print("[OK] 团队讨论完成")
         return discussion_result
     
     def make_final_decision(self, discussion_result: str, stock_info: Dict, indicators: Dict) -> Dict[str, Any]:
@@ -542,5 +542,6 @@ class StockAnalysisAgents:
         
         decision = self.deepseek_client.final_decision(discussion_result, stock_info, indicators)
         
-        print("✅ 最终投资决策完成")
+        print("[OK] 最终投资决策完成")
         return decision
+

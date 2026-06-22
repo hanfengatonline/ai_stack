@@ -38,7 +38,7 @@ from news_flow_ui import display_news_flow_monitor
 # 页面配置
 st.set_page_config(
     page_title="复合多AI智能体股票团队分析系统",
-    page_icon="📈",
+    page_icon="[DATA]",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -59,7 +59,7 @@ def _tushare_wait_callback(api_name: str, wait_seconds: float, resume_at_ts: flo
     # Streamlit UI 更新
     if wait_seconds and wait_seconds > 0:
         resume_at = datetime.fromtimestamp(resume_at_ts).strftime("%H:%M:%S")
-        # 不使用弹窗/提示框，直接在页面输出一行状态文本（风格类似：❌ 无法获取股票历史数据）
+        # 不使用弹窗/提示框，直接在页面输出一行状态文本（风格类似：[FAIL] 无法获取股票历史数据）
         _rate_limit_placeholder.markdown(
             f"⏳ 触发 Tushare 接口频控：`{api_name}`，正在等待 {_format_seconds(wait_seconds)}；"
             f"预计 **{resume_at}** 后继续获取数据。"
@@ -310,7 +310,7 @@ def main():
     # 顶部标题栏
     st.markdown("""
     <div class="top-nav">
-        <h1 class="nav-title">📈 复合多AI智能体股票团队分析系统</h1>
+        <h1 class="nav-title">[DATA] 复合多AI智能体股票团队分析系统</h1>
         <p class="nav-subtitle">基于DeepSeek的专业量化投资分析平台 | Multi-Agent Stock Analysis System</p>
     </div>
     """, unsafe_allow_html=True)
@@ -358,7 +358,7 @@ def main():
                     if key in st.session_state:
                         del st.session_state[key]
             
-            if st.button("📈 净利增长", width='stretch', key="nav_profit_growth", help="净利润增长稳健股票筛选策略"):
+            if st.button("[DATA] 净利增长", width='stretch', key="nav_profit_growth", help="净利润增长稳健股票筛选策略"):
                 st.session_state.show_profit_growth = True
                 for key in ['show_history', 'show_monitor', 'show_config', 'show_sector_strategy',
                            'show_longhubang', 'show_portfolio', 'show_main_force', 'show_low_price_bull', 'show_small_cap', 'show_news_flow', 'show_value_stock', 'show_macro_analysis']:
@@ -462,9 +462,9 @@ def main():
         # API密钥检查
         api_key_status = check_api_key()
         if api_key_status:
-            st.success("✅ API已连接")
+            st.success("[OK] API已连接")
         else:
-            st.error("❌ API未配置")
+            st.error("[FAIL] API未配置")
             st.caption("请在.env中配置API密钥")
 
         st.markdown("---")
@@ -656,7 +656,7 @@ def main():
             )
 
         with col2:
-            analyze_button = st.button("🚀 开始分析", type="primary", width='stretch')
+            analyze_button = st.button("[START] 开始分析", type="primary", width='stretch')
 
         with col3:
             if st.button("🔄 清除缓存", width='stretch'):
@@ -674,7 +674,7 @@ def main():
 
         col1, col2, col3 = st.columns(3)
         with col1:
-            analyze_button = st.button("🚀 开始批量分析", type="primary", width='stretch')
+            analyze_button = st.button("[START] 开始批量分析", type="primary", width='stretch')
         with col2:
             if st.button("🔄 清除缓存", width='stretch'):
                 st.cache_data.clear()
@@ -700,11 +700,11 @@ def main():
     with col2:
         enable_fund_flow = st.checkbox("💰 资金面分析师", value=True,
                                       help="负责资金流向分析、主力行为研究")
-        enable_risk = st.checkbox("⚠️ 风险管理师", value=True,
+        enable_risk = st.checkbox("[WARN] 风险管理师", value=True,
                                  help="负责风险识别、风险评估、风险控制策略制定")
 
     with col3:
-        enable_sentiment = st.checkbox("📈 市场情绪分析师", value=True,
+        enable_sentiment = st.checkbox("[DATA] 市场情绪分析师", value=True,
                                       help="负责市场情绪研究、ARBR指标分析（仅A股）")
         enable_news = st.checkbox("📰 新闻分析师", value=True,
                                  help="负责新闻事件分析、舆情研究（仅A股，qstock数据源）")
@@ -725,9 +725,9 @@ def main():
         selected_analysts.append("新闻分析师")
 
     if selected_analysts:
-        st.info(f"✅ 已选择 {len(selected_analysts)} 位分析师: {', '.join(selected_analysts)}")
+        st.info(f"[OK] 已选择 {len(selected_analysts)} 位分析师: {', '.join(selected_analysts)}")
     else:
-        st.warning("⚠️ 请至少选择一位分析师")
+        st.warning("[WARN] 请至少选择一位分析师")
 
     # 保存选择到session_state
     st.session_state.enable_technical = enable_technical
@@ -741,12 +741,12 @@ def main():
 
     if analyze_button and stock_input:
         if not api_key_status:
-            st.error("❌ 请先配置 DeepSeek API Key")
+            st.error("[FAIL] 请先配置 DeepSeek API Key")
             return
 
         # 检查是否至少选择了一位分析师
         if not selected_analysts:
-            st.error("❌ 请至少选择一位分析师参与分析")
+            st.error("[FAIL] 请至少选择一位分析师参与分析")
             return
 
         if analysis_mode == "单个分析":
@@ -773,11 +773,11 @@ def main():
             stock_list = parse_stock_list(stock_input)
 
             if not stock_list:
-                st.error("❌ 请输入有效的股票代码")
+                st.error("[FAIL] 请输入有效的股票代码")
                 return
 
             if len(stock_list) > 20:
-                st.warning(f"⚠️ 检测到 {len(stock_list)} 只股票，建议一次分析不超过20只")
+                st.warning(f"[WARN] 检测到 {len(stock_list)} 只股票，建议一次分析不超过20只")
 
             st.info(f"📊 准备分析 {len(stock_list)} 只股票: {', '.join(stock_list)}")
 
@@ -1035,10 +1035,10 @@ def analyze_single_stock_for_batch(symbol, period, enabled_analysts_config=None,
                 final_decision=final_decision
             )
             saved_to_db = True
-            print(f"✅ {symbol} 成功保存到数据库，记录ID: {record_id}")
+            print(f"[OK] {symbol} 成功保存到数据库，记录ID: {record_id}")
         except Exception as e:
             db_error = str(e)
-            print(f"❌ {symbol} 保存到数据库失败: {db_error}")
+            print(f"[FAIL] {symbol} 保存到数据库失败: {db_error}")
 
         return {
             "symbol": symbol,
@@ -1083,7 +1083,7 @@ def run_batch_analysis(stock_list, period, batch_mode="顺序分析"):
 
     if batch_mode == "多线程并行":
         # 多线程并行分析
-        status_text.text(f"🚀 使用多线程并行分析 {total} 只股票...")
+        status_text.text(f"[START] 使用多线程并行分析 {total} 只股票...")
 
         # 创建线程锁用于更新进度
         lock = threading.Lock()
@@ -1121,9 +1121,9 @@ def run_batch_analysis(stock_list, period, batch_mode="顺序分析"):
                     progress_bar.progress(progress)
 
                     if result['success']:
-                        status_text.text(f"✅ [{len(results)}/{total}] {symbol} 分析完成")
+                        status_text.text(f"[OK] [{len(results)}/{total}] {symbol} 分析完成")
                     else:
-                        status_text.text(f"❌ [{len(results)}/{total}] {symbol} 分析失败: {result.get('error', '未知错误')}")
+                        status_text.text(f"[FAIL] [{len(results)}/{total}] {symbol} 分析失败: {result.get('error', '未知错误')}")
 
                 except concurrent.futures.TimeoutError:
                     results.append({"symbol": symbol, "error": "分析超时（5分钟）", "success": False})
@@ -1132,11 +1132,11 @@ def run_batch_analysis(stock_list, period, batch_mode="顺序分析"):
                 except Exception as e:
                     results.append({"symbol": symbol, "error": str(e), "success": False})
                     progress_bar.progress(len(results) / total)
-                    status_text.text(f"❌ [{len(results)}/{total}] {symbol} 出现错误")
+                    status_text.text(f"[FAIL] [{len(results)}/{total}] {symbol} 出现错误")
 
     else:
         # 顺序分析
-        status_text.text(f"📝 按顺序分析 {total} 只股票...")
+        status_text.text(f"[URL] 按顺序分析 {total} 只股票...")
 
         for i, symbol in enumerate(stock_list, 1):
             status_text.text(f"🔍 [{i}/{total}] 正在分析 {symbol}...")
@@ -1153,9 +1153,9 @@ def run_batch_analysis(stock_list, period, batch_mode="顺序分析"):
             progress_bar.progress(progress)
 
             if result['success']:
-                status_text.text(f"✅ [{i}/{total}] {symbol} 分析完成")
+                status_text.text(f"[OK] [{i}/{total}] {symbol} 分析完成")
             else:
-                status_text.text(f"❌ [{i}/{total}] {symbol} 分析失败: {result.get('error', '未知错误')}")
+                status_text.text(f"[FAIL] [{i}/{total}] {symbol} 分析失败: {result.get('error', '未知错误')}")
 
     # 完成
     progress_bar.progress(1.0)
@@ -1167,14 +1167,14 @@ def run_batch_analysis(stock_list, period, batch_mode="顺序分析"):
 
     # 显示完成信息
     if success_count > 0:
-        status_text.success(f"✅ 批量分析完成！成功 {success_count} 只，失败 {failed_count} 只，已保存 {saved_count} 只到历史记录")
+        status_text.success(f"[OK] 批量分析完成！成功 {success_count} 只，失败 {failed_count} 只，已保存 {saved_count} 只到历史记录")
 
         # 显示保存失败的股票
         save_failed = [r['symbol'] for r in results if r.get('success') and not r.get('saved_to_db', False)]
         if save_failed:
-            st.warning(f"⚠️ 以下股票分析成功但保存失败: {', '.join(save_failed)}")
+            st.warning(f"[WARN] 以下股票分析成功但保存失败: {', '.join(save_failed)}")
     else:
-        status_text.error(f"❌ 批量分析完成，但所有股票都分析失败")
+        status_text.error(f"[FAIL] 批量分析完成，但所有股票都分析失败")
 
     # 保存结果到session_state
     st.session_state.batch_analysis_results = results
@@ -1195,17 +1195,17 @@ def run_stock_analysis(symbol, period):
 
     try:
         # 1. 获取股票数据
-        status_text.text("📈 正在获取股票数据...")
+        status_text.text("[DATA] 正在获取股票数据...")
         progress_bar.progress(10)
 
         stock_info, stock_data, indicators = get_stock_data(symbol, period)
 
         if "error" in stock_info:
-            st.error(f"❌ {stock_info['error']}")
+            st.error(f"[FAIL] {stock_info['error']}")
             return
 
         if stock_data is None:
-            st.error("❌ 无法获取股票历史数据")
+            st.error("[FAIL] 无法获取股票历史数据")
             return
 
         # 显示股票基本信息
@@ -1235,14 +1235,14 @@ def run_stock_analysis(symbol, period):
                     income_count = quarterly_data.get('income_statement', {}).get('periods', 0) if quarterly_data.get('income_statement') else 0
                     balance_count = quarterly_data.get('balance_sheet', {}).get('periods', 0) if quarterly_data.get('balance_sheet') else 0
                     cash_flow_count = quarterly_data.get('cash_flow', {}).get('periods', 0) if quarterly_data.get('cash_flow') else 0
-                    st.info(f"✅ 成功获取季报数据：利润表{income_count}期，资产负债表{balance_count}期，现金流量表{cash_flow_count}期")
+                    st.info(f"[OK] 成功获取季报数据：利润表{income_count}期，资产负债表{balance_count}期，现金流量表{cash_flow_count}期")
                 else:
-                    st.warning("⚠️ 未能获取季报数据，将基于基本财务数据分析")
+                    st.warning("[WARN] 未能获取季报数据，将基于基本财务数据分析")
             except Exception as e:
-                st.warning(f"⚠️ 获取季报数据时出错: {str(e)}")
+                st.warning(f"[WARN] 获取季报数据时出错: {str(e)}")
                 quarterly_data = None
         elif enable_fundamental and not fetcher._is_chinese_stock(symbol):
-            st.info("ℹ️ 美股暂不支持季报数据")
+            st.info("[INFO] 美股暂不支持季报数据")
         progress_bar.progress(37)
 
         # 获取分析师选择状态
@@ -1260,14 +1260,14 @@ def run_stock_analysis(symbol, period):
                 fund_flow_data = fund_flow_fetcher.get_fund_flow_data(symbol)
                 if fund_flow_data and fund_flow_data.get('data_success'):
                     days = fund_flow_data.get('fund_flow_data', {}).get('days', 0) if fund_flow_data.get('fund_flow_data') else 0
-                    st.info(f"✅ 成功获取 {days} 个交易日的资金流向数据")
+                    st.info(f"[OK] 成功获取 {days} 个交易日的资金流向数据")
                 else:
-                    st.warning("⚠️ 未能获取资金流向数据，将基于技术指标进行资金面分析")
+                    st.warning("[WARN] 未能获取资金流向数据，将基于技术指标进行资金面分析")
             except Exception as e:
-                st.warning(f"⚠️ 获取资金流向数据时出错: {str(e)}")
+                st.warning(f"[WARN] 获取资金流向数据时出错: {str(e)}")
                 fund_flow_data = None
         elif enable_fund_flow and not fetcher._is_chinese_stock(symbol):
-            st.info("ℹ️ 美股暂不支持资金流向数据")
+            st.info("[INFO] 美股暂不支持资金流向数据")
         progress_bar.progress(40)
 
         # 4. 获取市场情绪数据（仅在选择了市场情绪分析师时）
@@ -1279,14 +1279,14 @@ def run_stock_analysis(symbol, period):
                 sentiment_fetcher = MarketSentimentDataFetcher()
                 sentiment_data = sentiment_fetcher.get_market_sentiment_data(symbol, stock_data)
                 if sentiment_data and sentiment_data.get('data_success'):
-                    st.info("✅ 成功获取市场情绪数据（ARBR、换手率、涨跌停等）")
+                    st.info("[OK] 成功获取市场情绪数据（ARBR、换手率、涨跌停等）")
                 else:
-                    st.warning("⚠️ 未能获取完整的市场情绪数据，将基于基本信息进行分析")
+                    st.warning("[WARN] 未能获取完整的市场情绪数据，将基于基本信息进行分析")
             except Exception as e:
-                st.warning(f"⚠️ 获取市场情绪数据时出错: {str(e)}")
+                st.warning(f"[WARN] 获取市场情绪数据时出错: {str(e)}")
                 sentiment_data = None
         elif enable_sentiment and not fetcher._is_chinese_stock(symbol):
-            st.info("ℹ️ 美股暂不支持市场情绪数据（ARBR等指标）")
+            st.info("[INFO] 美股暂不支持市场情绪数据（ARBR等指标）")
         progress_bar.progress(45)
 
         # 5. 获取新闻数据（仅在选择了新闻分析师时，使用qstock数据源）
@@ -1299,21 +1299,21 @@ def run_stock_analysis(symbol, period):
                 news_data = news_fetcher.get_stock_news(symbol)
                 if news_data and news_data.get('data_success'):
                     news_count = news_data.get('news_data', {}).get('count', 0) if news_data.get('news_data') else 0
-                    st.info(f"✅ 成功从东方财富获取个股 {news_count} 条新闻")
+                    st.info(f"[OK] 成功从东方财富获取个股 {news_count} 条新闻")
                 else:
-                    st.warning("⚠️ 未能获取新闻数据，将基于基本信息进行分析")
+                    st.warning("[WARN] 未能获取新闻数据，将基于基本信息进行分析")
             except Exception as e:
-                st.warning(f"⚠️ 获取新闻数据时出错: {str(e)}")
+                st.warning(f"[WARN] 获取新闻数据时出错: {str(e)}")
                 news_data = None
         elif enable_news and not fetcher._is_chinese_stock(symbol):
-            st.info("ℹ️ 美股暂不支持新闻数据")
+            st.info("[INFO] 美股暂不支持新闻数据")
         progress_bar.progress(45)
 
         # 5.5 获取风险数据（仅在选择了风险管理师时，使用问财数据源）
         enable_risk = st.session_state.get('enable_risk', True)
         risk_data = None
         if enable_risk and fetcher._is_chinese_stock(symbol):
-            status_text.text("⚠️ 正在获取风险数据（限售解禁、大股东减持、重要事件）...")
+            status_text.text("[WARN] 正在获取风险数据（限售解禁、大股东减持、重要事件）...")
             try:
                 risk_data = fetcher.get_risk_data(symbol)
                 if risk_data and risk_data.get('data_success'):
@@ -1327,16 +1327,16 @@ def run_stock_analysis(symbol, period):
                         risk_types.append("重要事件")
 
                     if risk_types:
-                        st.info(f"✅ 成功获取风险数据：{', '.join(risk_types)}")
+                        st.info(f"[OK] 成功获取风险数据：{', '.join(risk_types)}")
                     else:
-                        st.info("ℹ️ 暂无风险相关数据")
+                        st.info("[INFO] 暂无风险相关数据")
                 else:
-                    st.info("ℹ️ 暂无风险相关数据，将基于基本信息进行风险分析")
+                    st.info("[INFO] 暂无风险相关数据，将基于基本信息进行风险分析")
             except Exception as e:
-                st.warning(f"⚠️ 获取风险数据时出错: {str(e)}")
+                st.warning(f"[WARN] 获取风险数据时出错: {str(e)}")
                 risk_data = None
         elif enable_risk and not fetcher._is_chinese_stock(symbol):
-            st.info("ℹ️ 美股暂不支持风险数据（限售解禁、大股东减持等）")
+            st.info("[INFO] 美股暂不支持风险数据（限售解禁、大股东减持等）")
         progress_bar.progress(50)
 
         # 6. 初始化AI分析系统
@@ -1408,17 +1408,17 @@ def run_stock_analysis(symbol, period):
                 discussion_result=discussion_result,
                 final_decision=final_decision
             )
-            st.success("✅ 分析记录已保存到数据库")
+            st.success("[OK] 分析记录已保存到数据库")
         except Exception as e:
-            st.warning(f"⚠️ 保存到数据库时出现错误: {str(e)}")
+            st.warning(f"[WARN] 保存到数据库时出现错误: {str(e)}")
 
-        status_text.text("✅ 分析完成！")
+        status_text.text("[OK] 分析完成！")
         time.sleep(1)
         status_text.empty()
         progress_bar.empty()
 
     except Exception as e:
-        st.error(f"❌ 分析过程中出现错误: {str(e)}")
+        st.error(f"[FAIL] 分析过程中出现错误: {str(e)}")
         progress_bar.empty()
         status_text.empty()
 
@@ -1458,7 +1458,7 @@ def display_stock_info(stock_info, indicators):
 
     # 技术指标
     if indicators and not isinstance(indicators, dict) or "error" not in indicators:
-        st.subheader("📈 关键技术指标")
+        st.subheader("[DATA] 关键技术指标")
 
         col1, col2, col3, col4 = st.columns(4)
 
@@ -1497,7 +1497,7 @@ def display_stock_info(stock_info, indicators):
 
 def display_stock_chart(stock_data, stock_info):
     """显示股票图表"""
-    st.subheader("📈 股价走势图")
+    st.subheader("[DATA] 股价走势图")
 
     # 创建蜡烛图
     fig = go.Figure()
@@ -1684,7 +1684,7 @@ def display_final_decision(final_decision, stock_info, agents_results=None, disc
         if risk_warning:
             st.markdown(f"""
             <div class="warning-card">
-                <h4>⚠️ 风险提示</h4>
+                <h4>[WARN] 风险提示</h4>
                 <p>{risk_warning}</p>
             </div>
             """, unsafe_allow_html=True)
@@ -1699,7 +1699,7 @@ def display_final_decision(final_decision, stock_info, agents_results=None, disc
     if agents_results and discussion_result:
         display_pdf_export_section(stock_info, agents_results, discussion_result, final_decision)
     else:
-        st.warning("⚠️ PDF导出功能需要完整的分析数据")
+        st.warning("[WARN] PDF导出功能需要完整的分析数据")
 
 def show_example_interface():
     """显示示例界面"""
@@ -1709,7 +1709,7 @@ def show_example_interface():
 
     with col1:
         st.markdown("""
-        ### 🚀 如何使用
+        ### [START] 如何使用
         1. **输入股票代码**：支持A股(如000001)、港股(如00700)和美股(如AAPL)
         2. **点击开始分析**：系统将启动AI分析师团队
         3. **查看分析报告**：多位专业分析师将从不同角度分析
@@ -1725,7 +1725,7 @@ def show_example_interface():
 
     with col2:
         st.markdown("""
-        ### 📈 示例股票代码
+        ### [DATA] 示例股票代码
         
         **A股热门**
         - 000001 (平安银行)
@@ -1830,10 +1830,10 @@ def display_history_records():
             with col5:
                 if st.button("🗑️ 删除", key=f"delete_{record['id']}"):
                     if db.delete_record(record['id']):
-                        st.success("✅ 记录已删除")
+                        st.success("[OK] 记录已删除")
                         st.rerun()
                     else:
-                        st.error("❌ 删除失败")
+                        st.error("[FAIL] 删除失败")
 
     # 查看详细记录
     if 'viewing_record_id' in st.session_state:
@@ -1922,7 +1922,7 @@ def display_add_to_monitor_dialog(record):
         is_duplicate = any(stock['symbol'] == record['symbol'] for stock in existing_stocks)
 
         if is_duplicate:
-            st.warning(f"⚠️ {record['symbol']} 已经在监测列表中。继续添加将创建重复监测项。")
+            st.warning(f"[WARN] {record['symbol']} 已经在监测列表中。继续添加将创建重复监测项。")
 
         st.info(f"""
         **从分析结果中提取的数据：**
@@ -1955,10 +1955,10 @@ def display_add_to_monitor_dialog(record):
             col_a, col_b, col_c = st.columns(3)
 
             with col_a:
-                submit = st.form_submit_button("✅ 确认加入监测", type="primary", width='stretch')
+                submit = st.form_submit_button("[OK] 确认加入监测", type="primary", width='stretch')
 
             with col_b:
-                cancel = st.form_submit_button("❌ 取消", width='stretch')
+                cancel = st.form_submit_button("[FAIL] 取消", width='stretch')
 
             if submit:
                 if new_entry_min > 0 and new_entry_max > 0 and new_entry_max > new_entry_min:
@@ -1977,7 +1977,7 @@ def display_add_to_monitor_dialog(record):
                             notification_enabled=notification_enabled
                         )
 
-                        st.success(f"✅ 已成功将 {record['symbol']} 加入监测列表！")
+                        st.success(f"[OK] 已成功将 {record['symbol']} 加入监测列表！")
                         st.balloons()
 
                         # 立即更新一次价格
@@ -2000,17 +2000,17 @@ def display_add_to_monitor_dialog(record):
                         st.rerun()
 
                     except Exception as e:
-                        st.error(f"❌ 加入监测失败: {str(e)}")
+                        st.error(f"[FAIL] 加入监测失败: {str(e)}")
                 else:
-                    st.error("❌ 请输入有效的进场区间（最低价应小于最高价，且都大于0）")
+                    st.error("[FAIL] 请输入有效的进场区间（最低价应小于最高价，且都大于0）")
 
             if cancel:
                 if 'add_to_monitor_id' in st.session_state:
                     del st.session_state.add_to_monitor_id
                 st.rerun()
     else:
-        st.warning("⚠️ 无法从分析结果中提取关键数据")
-        if st.button("❌ 取消"):
+        st.warning("[WARN] 无法从分析结果中提取关键数据")
+        if st.button("[FAIL] 取消"):
             if 'add_to_monitor_id' in st.session_state:
                 del st.session_state.add_to_monitor_id
             st.rerun()
@@ -2022,7 +2022,7 @@ def display_record_detail(record_id):
 
     record = db.get_record_by_id(record_id)
     if not record:
-        st.error("❌ 记录不存在")
+        st.error("[FAIL] 记录不存在")
         return
 
     # 基本信息
@@ -2192,7 +2192,7 @@ def display_config_manager():
     config_info = config_manager.get_config_info()
 
     # 创建标签页
-    tab1, tab2, tab3, tab4 = st.tabs(["📝 基本配置", "📊 数据源配置", "🤖 量化交易配置", "📢 通知配置"])
+    tab1, tab2, tab3, tab4 = st.tabs(["[URL] 基本配置", "📊 数据源配置", "🤖 量化交易配置", "📢 通知配置"])
 
     # 使用session_state保存临时配置
     if 'temp_config' not in st.session_state:
@@ -2222,9 +2222,9 @@ def display_config_manager():
         # 显示当前状态
         if new_api_key:
             masked_key = new_api_key[:8] + "*" * (len(new_api_key) - 12) + new_api_key[-4:] if len(new_api_key) > 12 else "***"
-            st.success(f"✅ API密钥已设置: {masked_key}")
+            st.success(f"[OK] API密钥已设置: {masked_key}")
         else:
-            st.warning("⚠️ 未设置API密钥，系统无法使用AI分析功能")
+            st.warning("[WARN] 未设置API密钥，系统无法使用AI分析功能")
 
         st.markdown("---")
 
@@ -2233,7 +2233,7 @@ def display_config_manager():
         current_base_url = st.session_state.temp_config.get("DEEPSEEK_BASE_URL", "")
 
         new_base_url = st.text_input(
-            f"🌐 {base_url_info['description']}",
+            f"[WEB] {base_url_info['description']}",
             value=current_base_url,
             help="一般无需修改，保持默认即可",
             key="input_deepseek_base_url"
@@ -2255,9 +2255,9 @@ def display_config_manager():
         st.session_state.temp_config["DEFAULT_MODEL_NAME"] = new_model_name
 
         if new_model_name:
-            st.success(f"✅ 当前模型: **{new_model_name}**")
+            st.success(f"[OK] 当前模型: **{new_model_name}**")
         else:
-            st.warning("⚠️ 未设置模型名称，将使用默认值 deepseek-chat")
+            st.warning("[WARN] 未设置模型名称，将使用默认值 deepseek-chat")
 
         st.markdown("""
         **常用模型名称参考：**
@@ -2290,9 +2290,9 @@ def display_config_manager():
         st.session_state.temp_config["TUSHARE_TOKEN"] = new_tushare
 
         if new_tushare:
-            st.success("✅ Tushare Token已设置")
+            st.success("[OK] Tushare Token已设置")
         else:
-            st.info("ℹ️ 未设置Tushare Token，系统将使用其他数据源")
+            st.info("[INFO] 未设置Tushare Token，系统将使用其他数据源")
 
         st.info("💡 如何获取Tushare Token？\n\n1. 访问 https://tushare.pro\n2. 注册账号\n3. 进入个人中心\n4. 获取Token\n5. 复制并粘贴到上方输入框")
 
@@ -2351,11 +2351,11 @@ def display_config_manager():
             st.session_state.temp_config["MINIQMT_PORT"] = new_port
 
         if new_enabled:
-            st.success("✅ MiniQMT已启用")
+            st.success("[OK] MiniQMT已启用")
         else:
-            st.info("ℹ️ MiniQMT未启用")
+            st.info("[INFO] MiniQMT未启用")
 
-        st.warning("⚠️ 警告：量化交易涉及真实资金操作，请谨慎配置和使用！")
+        st.warning("[WARN] 警告：量化交易涉及真实资金操作，请谨慎配置和使用！")
 
     with tab4:
         st.markdown("### 通知配置")
@@ -2446,11 +2446,11 @@ def display_config_manager():
             st.session_state.temp_config["EMAIL_TO"] = new_email_to
 
             if new_email_enabled and all([new_smtp_server, new_email_from, new_email_password, new_email_to]):
-                st.success("✅ 邮件配置完整")
+                st.success("[OK] 邮件配置完整")
             elif new_email_enabled:
-                st.warning("⚠️ 邮件配置不完整")
+                st.warning("[WARN] 邮件配置不完整")
             else:
-                st.info("ℹ️ 邮件通知未启用")
+                st.info("[INFO] 邮件通知未启用")
 
             st.caption("💡 QQ邮箱授权码获取：设置 → 账户 → POP3/IMAP/SMTP → 生成授权码")
 
@@ -2526,11 +2526,11 @@ def display_config_manager():
                             success, message = temp_notification_service.send_test_webhook()
 
                             if success:
-                                st.success(f"✅ {message}")
+                                st.success(f"[OK] {message}")
                             else:
-                                st.error(f"❌ {message}")
+                                st.error(f"[FAIL] {message}")
                         except Exception as e:
-                            st.error(f"❌ 测试失败: {str(e)}")
+                            st.error(f"[FAIL] 测试失败: {str(e)}")
                         finally:
                             # 恢复环境变量
                             for key, value in temp_env_backup.items():
@@ -2540,11 +2540,11 @@ def display_config_manager():
                                     del os.environ[key]
 
             if new_webhook_enabled and new_webhook_url:
-                st.success(f"✅ Webhook配置完整 ({new_webhook_type})")
+                st.success(f"[OK] Webhook配置完整 ({new_webhook_type})")
             elif new_webhook_enabled:
-                st.warning("⚠️ 请配置Webhook URL")
+                st.warning("[WARN] 请配置Webhook URL")
             else:
-                st.info("ℹ️ Webhook通知未启用")
+                st.info("[INFO] Webhook通知未启用")
 
             # 显示帮助信息
             if new_webhook_type == "dingtalk":
@@ -2567,28 +2567,28 @@ def display_config_manager():
             if is_valid:
                 # 保存配置
                 if config_manager.write_env(st.session_state.temp_config):
-                    st.success("✅ 配置已保存到 .env 文件")
-                    st.info("ℹ️ 请重启应用使配置生效")
+                    st.success("[OK] 配置已保存到 .env 文件")
+                    st.info("[INFO] 请重启应用使配置生效")
 
                     # 尝试重新加载配置
                     try:
                         config_manager.reload_config()
-                        st.success("✅ 配置已重新加载")
+                        st.success("[OK] 配置已重新加载")
                     except Exception as e:
-                        st.warning(f"⚠️ 配置重新加载失败: {e}")
+                        st.warning(f"[WARN] 配置重新加载失败: {e}")
 
                     time.sleep(2)
                     st.rerun()
                 else:
-                    st.error("❌ 保存配置失败")
+                    st.error("[FAIL] 保存配置失败")
             else:
-                st.error(f"❌ 配置验证失败: {message}")
+                st.error(f"[FAIL] 配置验证失败: {message}")
 
     with col2:
         if st.button("🔄 重置", width='stretch'):
             # 重置为当前文件中的值
             st.session_state.temp_config = {key: info["value"] for key, info in config_info.items()}
-            st.success("✅ 已重置为当前配置")
+            st.success("[OK] 已重置为当前配置")
             st.rerun()
 
     with col3:
@@ -2665,21 +2665,21 @@ def display_batch_analysis_results(results, period):
 
     # 失败的股票列表
     if failed_results:
-        with st.expander(f"❌ 查看失败的 {len(failed_results)} 只股票", expanded=False):
+        with st.expander(f"[FAIL] 查看失败的 {len(failed_results)} 只股票", expanded=False):
             for result in failed_results:
                 st.error(f"**{result['symbol']}**: {result.get('error', '未知错误')}")
 
     # 保存失败的股票列表
     save_failed_results = [r for r in success_results if not r.get('saved_to_db', False)]
     if save_failed_results:
-        with st.expander(f"⚠️ 查看分析成功但保存失败的 {len(save_failed_results)} 只股票", expanded=False):
+        with st.expander(f"[WARN] 查看分析成功但保存失败的 {len(save_failed_results)} 只股票", expanded=False):
             for result in save_failed_results:
                 db_error = result.get('db_error', '未知错误')
                 st.warning(f"**{result['symbol']} - {result['stock_info'].get('name', 'N/A')}**: {db_error}")
 
     # 成功的股票分析结果
     if not success_results:
-        st.warning("⚠️ 没有成功分析的股票")
+        st.warning("[WARN] 没有成功分析的股票")
         return
 
     # 创建对比视图选项
@@ -2835,3 +2835,4 @@ def display_detailed_cards(results, period):
 
 if __name__ == "__main__":
     main()
+

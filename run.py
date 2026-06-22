@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 AI股票分析系统启动脚本
 运行命令: python run.py
@@ -7,6 +7,14 @@ AI股票分析系统启动脚本
 import subprocess
 import sys
 import os
+
+# 修复 protobuf 7.x 与旧版 gm.pb 的兼容性问题
+os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+
+# 修复 Windows GBK 终端编码问题
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
 
 def check_requirements():
     """检查必要的依赖是否安装"""
@@ -17,10 +25,10 @@ def check_requirements():
         import yfinance
         import akshare
         import openai
-        print("✅ 所有依赖包已安装")
+        print("[OK] 所有依赖包已安装")
         return True
     except ImportError as e:
-        print(f"❌ 缺少依赖包: {e}")
+        print(f"[FAIL] 缺少依赖包: {e}")
         print("请运行: pip install -r requirements.txt")
         return False
 
@@ -29,18 +37,18 @@ def check_config():
     try:
         import config
         if not config.DEEPSEEK_API_KEY:
-            print("⚠️  警告: DeepSeek API Key 未配置")
+            print("[WARN]  警告: DeepSeek API Key 未配置")
             print("请在config.py中设置 DEEPSEEK_API_KEY")
             return False
-        print("✅ 配置文件检查通过")
+        print("[OK] 配置文件检查通过")
         return True
     except ImportError:
-        print("❌ 配置文件config.py不存在")
+        print("[FAIL] 配置文件config.py不存在")
         return False
 
 def main():
     """主函数"""
-    print("🚀 启动AI股票分析系统...")
+    print("[START] 启动AI股票分析系统...")
     print("=" * 50)
     
     # 检查依赖
@@ -51,9 +59,9 @@ def main():
     config_ok = check_config()
     
     # 启动Streamlit应用
-    print("🌐 正在启动Web界面...")
-    print("📝 访问地址: http://localhost:8503")
-    print("⏹️  按 Ctrl+C 停止服务")
+    print("[WEB] 正在启动Web界面...")
+    print("[URL] 访问地址: http://localhost:8503")
+    print("[STOP]  按 Ctrl+C 停止服务")
     print("=" * 50)
     
     try:
@@ -63,7 +71,10 @@ def main():
             "--server.address", "127.0.0.1"
         ])
     except KeyboardInterrupt:
-        print("\n👋 感谢使用AI股票分析系统！")
+        print("\n[BYE] 感谢使用AI股票分析系统！")
 
 if __name__ == "__main__":
     main()
+
+
+

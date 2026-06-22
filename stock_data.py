@@ -1,4 +1,4 @@
-import yfinance as yf
+﻿import yfinance as yf
 import akshare as ak
 import pandas as pd
 import numpy as np
@@ -220,9 +220,9 @@ class StockDataFetcher:
                             info['pe_ratio'] = row.get('pe', 'N/A')
                             info['pb_ratio'] = row.get('pb', 'N/A')
                             info['market_cap'] = row.get('total_mv', 'N/A')
-                            print(f"[Tushare] ✅ 成功获取部分信息")
+                            print(f"[Tushare] [OK] 成功获取部分信息")
                     except Exception as te:
-                        print(f"[Tushare] ❌ 获取失败: {te}")
+                        print(f"[Tushare] [FAIL] 获取失败: {te}")
             
             # 方法2: 尝试获取历史价格和涨跌幅（如果网络允许）
             # try:
@@ -280,7 +280,7 @@ class StockDataFetcher:
                             prev_close = hist_data.iloc[-2]['close']
                             change_pct = ((latest['close'] - prev_close) / prev_close) * 100
                             info['change_percent'] = round(change_pct, 2)
-                        print(f"[数据源管理器] ✅ 成功获取价格数据")
+                        print(f"[数据源管理器] [OK] 成功获取价格数据")
             except Exception as e2:
                 print(f"获取历史数据也失败: {e2}")
             
@@ -543,7 +543,7 @@ class StockDataFetcher:
                     df['Date'] = pd.to_datetime(df['Date'])
                     df.set_index('Date', inplace=True)
                 
-                print(f"✅ 成功获取 {symbol} 的历史数据，共 {len(df)} 条记录")
+                print(f"[OK] 成功获取 {symbol} 的历史数据，共 {len(df)} 条记录")
                 return df
             else:
                 return {"error": "所有数据源均无法获取历史数据"}
@@ -821,16 +821,16 @@ class StockDataFetcher:
                         "每手股": self._safe_convert(indicator_dict.get('每手股', 'N/A')),
                     }
                     
-                    print(f"✅ 成功获取港股 {hk_code} 的财务指标")
+                    print(f"[OK] 成功获取港股 {hk_code} 的财务指标")
                     print(f"   ROE: {financial_data['financial_ratios']['ROE股东权益回报率']}")
                     print(f"   市盈率: {financial_data['financial_ratios']['市盈率']}")
                     print(f"   市净率: {financial_data['financial_ratios']['市净率']}")
                 else:
-                    print(f"⚠️ 未获取到港股 {hk_code} 的财务指标数据")
+                    print(f"[WARN] 未获取到港股 {hk_code} 的财务指标数据")
                     financial_data["note"] = "未获取到财务数据"
                     
             except Exception as e:
-                print(f"⚠️ 获取港股财务指标失败: {e}")
+                print(f"[WARN] 获取港股财务指标失败: {e}")
                 financial_data["note"] = f"获取财务数据失败: {str(e)}"
             
             return financial_data
@@ -964,3 +964,4 @@ class StockDataFetcher:
         except:
             pass
         return 'N/A'
+

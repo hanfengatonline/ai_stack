@@ -19,3 +19,14 @@ starter*.py
 runner_fixed.py
 launch.vbs
 run_task.bat
+
+# PyCharm.idea/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Runtime logs
+run_out.txt
+run_err.txt
+
