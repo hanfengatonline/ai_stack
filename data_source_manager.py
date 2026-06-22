@@ -1,3 +1,4 @@
+﻿from datasource.gm_data_source import GmConnector
 """
 数据源管理器
 实现akshare和tushare的自动切换机制
@@ -68,6 +69,26 @@ class DataSourceManager:
                 self.tushare_available = False
         else:
             print("ℹ️ 未配置Tushare Token，将仅使用Akshare数据源")
+
+        # 掘金量化(GoldMine)数据源
+        self.gm_available = False
+        self.gm_connector = None
+        try:
+            import config as cfg
+            gm_cfg = getattr(cfg, 'GM_CONFIG', {})
+            if gm_cfg.get('enabled') and gm_cfg.get('token'):
+                from datasource.gm_data_source import GmDirectConnector
+                self.gm_connector = GmDirectConnector(
+                    token=gm_cfg['token'],
+                    grpc_addr=gm_cfg.get('grpc_addr', '')
+                )
+                self.gm_available = self.gm_connector.available
+                if self.gm_available:
+                    print("GM GoldMine data source ready")
+        except Exception as e:
+            print(f"GM init failed: {e}")
+            self.gm_available = False
+
 
     def eastmoney_get_json(self, url: str, params: Dict[str, Any], headers: Optional[Dict[str, str]] = None,
                            timeout: int = 15, impersonate: str = "chrome110") -> Dict[str, Any]:
@@ -305,6 +326,32 @@ class DataSourceManager:
         else:
             end_date = datetime.now().strftime('%Y%m%d')
         
+        # GM日期格式 (YYYY-MM-DD HH:MM:SS)
+        if start_date:
+            _ds = start_date.replace("-", "")[:8]
+        else:
+            _ds = (datetime.now() - timedelta(days=30)).strftime("%Y%m%d")
+        gm_start = f"{_ds[:4]}-{_ds[4:6]}-{_ds[6:8]} 09:30:00"
+        if end_date:
+            _de = end_date.replace("-", "")[:8]
+        else:
+            _de = datetime.now().strftime("%Y%m%d")
+        gm_end = f"{_de[:4]}-{_de[4:6]}-{_de[6:8]} 16:00:00"
+
+        # 1) 优先使用掘金量化 GM
+        if getattr(self, "gm_available", False) and self.gm_connector is not None:
+            try:
+                df_gm = self.gm_connector.get_history_bars(
+                    symbol=symbol, frequency="1d",
+                    start_time=gm_start, end_time=gm_end, adjust=adjust,
+                )
+                if df_gm is not None and not df_gm.empty:
+                    print(f"[GoldMine] 获取 {symbol} 成功, {len(df_gm)}条")
+                    return df_gm
+            except Exception as e:
+                print(f"[GoldMine] {symbol} 失败: {e}")
+
+        # 2) 备用 akshare
         # 优先使用akshare
         try:
             import akshare as ak
@@ -714,3 +761,4 @@ class DataSourceManager:
 
 # 全局数据源管理器实例
 data_source_manager = DataSourceManager()
+

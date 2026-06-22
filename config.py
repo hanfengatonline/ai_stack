@@ -1,4 +1,4 @@
-import os
+﻿import os
 from dotenv import load_dotenv
 
 # 加载环境变量（override=True 强制覆盖已存在的环境变量）
@@ -30,4 +30,13 @@ MINIQMT_CONFIG = {
 TDX_CONFIG = {
     'enabled': os.getenv("TDX_ENABLED", "false").lower() == "true",
     'base_url': os.getenv("TDX_BASE_URL", "http://192.168.1.222:8181"),
+}
+
+
+# 掘金量化(GoldMine)数据源配置
+GM_CONFIG = {
+    'enabled': os.getenv("GM_ENABLED", "false").lower() == "true",
+    'token': os.getenv("GM_TOKEN", ""),
+    'base_url': os.getenv('GM_BASE_URL', ''),
+    'grpc_addr': os.getenv('GM_GRPC_ADDR', ''),
 }

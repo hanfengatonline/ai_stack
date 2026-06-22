@@ -1,5 +1,9 @@
 ﻿import streamlit as st
 import sys
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
+import sys
 import io
 # Fix: reconfigure stdout/stderr to UTF-8 for Windows GBK console
 if hasattr(sys.stdout, 'reconfigure'):
